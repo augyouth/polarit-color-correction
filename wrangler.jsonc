@@ -1,0 +1,6 @@
+{
+  // Cloudflare 배포 설정: `npx wrangler deploy` 하면 site/ 폴더가 그대로 올라감
+  "name": "green-butterfly-f4f6",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./site" }
+}

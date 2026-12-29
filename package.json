@@ -8,5 +8,8 @@
   "scripts": {
     "test": "node test/roundtrip.js mini mini_v square wide wide_v polaroid && node test/lutcheck.js && node test/finetune.test.js && node test/bordercrop.test.js",
     "demo": "node test/demo.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }
