@@ -245,11 +245,15 @@
         <button type="button" id="resetBtn">초기화</button>
       </div>
       <details class="more" id="more">
-        <summary>자세히 조정 (슬라이더 · 틴트 · 비네팅) ⌄</summary>
+        <summary>자세히 조정 (슬라이더 · 명암 · 틴트 · 비네팅) ⌄</summary>
         <div class="body">
           <div class="row">
             <div class="rowhead"><span>밝기</span><span class="val" id="valEv">0</span></div>
             <input type="range" id="ev" min="-100" max="100" value="0" step="1" aria-label="밝기">
+          </div>
+          <div class="row">
+            <div class="rowhead"><span>명암 (부드럽게 ↔ 또렷하게)</span><span class="val" id="valCon">0</span></div>
+            <input type="range" id="con" min="-100" max="100" value="0" step="1" aria-label="명암">
           </div>
           <div class="row">
             <div class="rowhead"><span>색온도 (차갑게 ↔ 따뜻하게)</span><span class="val" id="valWarm">0</span></div>
@@ -282,7 +286,7 @@
   <p class="foot narrow">
     "인화 예상"은 화면으로 보는 근사치예요. 화면(빛)과 필름(인쇄)은 완전히 같아질 수 없으니, 최종 판단은 실물로 해주세요.
     실물 색이 계속 한쪽으로 틀어지면 재측정이 필요한 신호예요 — 담당자에게 알려주세요.
-    <span id="buildTag" style="display:block;margin-top:6px;opacity:.7">버전 2026-11-16 b · 화면이 설명과 다르면 Ctrl+F5</span>
+    <span id="buildTag" style="display:block;margin-top:6px;opacity:.7">버전 2026-12-30 · 화면이 설명과 다르면 Ctrl+F5</span>
   </p>
 </main>
 
@@ -292,8 +296,8 @@
 
   const PREVIEW_MAX = 800;   // 화면 미리보기 긴 변
   const EXPORT_MAX = 1600;   // 저장 파일 긴 변 (인스탁스 인화 해상도의 2배 이상)
-  const LIMIT = { ev: 1.0, warm: 0.15, tint: 0.15 }; // 미세조정 허용 폭 (측정 도구와 동일)
-  const STEP = { ev: 0.1, warm: 0.012, tint: 0.012 }; // 버튼 한 번당 폭 (측정 도구와 동일)
+  const LIMIT = { ev: 1.0, con: 0.5, warm: 0.15, tint: 0.15 }; // 미세조정 허용 폭 (측정 도구와 동일)
+  const STEP = { ev: 0.1, con: 0.05, warm: 0.012, tint: 0.012 }; // 버튼 한 번당 폭 (측정 도구와 동일)
   const DEBOUNCE_MS = 90;
 
   const $ = (id) => document.getElementById(id);
@@ -304,7 +308,7 @@
   const state = {
     presets: [], preset: null,
     corr: null, sim: null, trimmedCorr: null,
-    trim: { ev: 0, warm: 0, tint: 0 },
+    trim: { ev: 0, con: 0, warm: 0, tint: 0 },
     vignette: 0,
     split: 0.35,
     items: [],   // { name, srcFull(canvas), srcPreview(ImageData) }
@@ -354,14 +358,15 @@
     }
   }
 
-  // 노출(곱) → 색온도/틴트(합). 측정 도구의 미세조정과 같은 순서.
+  // 노출(곱) → 명암(중간 회색 0.5 기준으로 벌리거나 모음) → 색온도/틴트(합). 측정 도구의 미세조정과 같은 순서.
   function applyTrimToGrid(grid, trim) {
     const evMul = Math.pow(2, trim.ev);
+    const conMul = 1 + (trim.con || 0); // +0.5 = 대비 1.5배, -0.5 = 0.5배
     const out = new Float32Array(grid.length);
     for (let i = 0; i < grid.length; i += 3) {
-      const r = grid[i] * evMul + trim.warm;
-      const g = grid[i + 1] * evMul + trim.tint;
-      const b = grid[i + 2] * evMul - trim.warm;
+      const r = (grid[i] * evMul - 0.5) * conMul + 0.5 + trim.warm;
+      const g = (grid[i + 1] * evMul - 0.5) * conMul + 0.5 + trim.tint;
+      const b = (grid[i + 2] * evMul - 0.5) * conMul + 0.5 - trim.warm;
       out[i] = r < 0 ? 0 : r > 1 ? 1 : r;
       out[i + 1] = g < 0 ? 0 : g > 1 ? 1 : g;
       out[i + 2] = b < 0 ? 0 : b > 1 ? 1 : b;
@@ -850,16 +855,19 @@
 
   function syncTuneUI() {
     $('ev').value = Math.round((state.trim.ev / LIMIT.ev) * 100);
+    $('con').value = Math.round((state.trim.con / LIMIT.con) * 100);
     $('warm').value = Math.round((state.trim.warm / LIMIT.warm) * 100);
     $('tint').value = Math.round((-state.trim.tint / LIMIT.tint) * 100); // 슬라이더 오른쪽 = 마젠타 (내부 값은 +가 그린)
     $('vig').value = Math.round(state.vignette * 100);
     $('valEv').textContent = fmtSigned(+$('ev').value);
+    $('valCon').textContent = fmtSigned(+$('con').value);
     $('valWarm').textContent = fmtSigned(+$('warm').value);
     $('valTint').textContent = fmtSigned(+$('tint').value);
     $('valVig').textContent = String(+$('vig').value);
 
     const parts = [];
     if (stepsOf('ev')) parts.push(`밝기 ${fmtSigned(stepsOf('ev'))}단계`);
+    if (stepsOf('con')) parts.push(stepsOf('con') > 0 ? `명암 또렷하게 ${stepsOf('con')}단계` : `명암 부드럽게 ${-stepsOf('con')}단계`);
     if (stepsOf('warm')) parts.push(stepsOf('warm') > 0 ? `따뜻하게 ${stepsOf('warm')}단계` : `차갑게 ${-stepsOf('warm')}단계`);
     if (stepsOf('tint')) parts.push(stepsOf('tint') > 0 ? `그린 쪽 ${stepsOf('tint')}단계` : `마젠타 쪽 ${-stepsOf('tint')}단계`);
     if (state.vignette) parts.push(`비네팅 ${Math.round(state.vignette * 100)}`);
@@ -879,13 +887,14 @@
   function onSlider() {
     state.trim = {
       ev: (+$('ev').value / 100) * LIMIT.ev,
+      con: (+$('con').value / 100) * LIMIT.con,
       warm: (+$('warm').value / 100) * LIMIT.warm,
       tint: (-$('tint').value / 100) * LIMIT.tint, // 오른쪽(+) = 마젠타 → 내부 값은 음수
     };
     state.vignette = +$('vig').value / 100;
     afterTrimChange();
   }
-  function resetTune() { state.trim = { ev: 0, warm: 0, tint: 0 }; state.vignette = 0; afterTrimChange(); }
+  function resetTune() { state.trim = { ev: 0, con: 0, warm: 0, tint: 0 }; state.vignette = 0; afterTrimChange(); }
 
   // ── 상태 표시 ───────────────────────────────────────────────────────
   function setStatus(msg, isErr) {
@@ -912,7 +921,7 @@
   });
 
   document.querySelectorAll('.nudge').forEach((b) => b.addEventListener('click', () => nudge(b.dataset.nudge, +b.dataset.dir)));
-  ['ev', 'warm', 'tint', 'vig'].forEach((id) => $(id).addEventListener('input', onSlider));
+  ['ev', 'con', 'warm', 'tint', 'vig'].forEach((id) => $(id).addEventListener('input', onSlider));
   $('resetBtn').addEventListener('click', resetTune);
   $('shareBtn').addEventListener('click', onShare);
   $('downloadBtn').addEventListener('click', onDownload);
